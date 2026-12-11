@@ -26,9 +26,34 @@ jobs:
           git apply --check /tmp/siwc.patch
           git apply /tmp/siwc.patch
           git diff --check
+      - name: Use separate Android application ID
+        shell: bash
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          p = Path('app/build.gradle.kts')
+          s = p.read_text()
+          old = '    buildTypes {\n        debug {\n'
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, old + '            applicationIdSuffix = ".siwctest"\n'))
+          root = Path('app/src/main')
+          m = root / 'AndroidManifest.xml'
+          a = m.read_text()
+          for key in ('fileprovider', 'container-documents'):
+              old = 'com.dshbox.app.' + key
+              assert a.count(old) == 1
+              a = a.replace(old, '${applicationId}.' + key)
+          m.write_text(a)
+          for rel, key in [('util/viewer/ExternalOpener.kt', 'fileprovider'), ('documents/ContainerDocumentsProvider.kt', 'container-documents')]:
+              f = root / 'java/com/dshbox/app' / rel
+              a = f.read_text()
+              old = '= "com.dshbox.app.' + key + '"'
+              assert a.count(old) == 1
+              f.write_text(a.replace(old, '= "com.dshbox.app.siwctest.' + key + '"'))
+          PYCODE
       - run: bash ./gradlew :app:assembleSystemWebViewDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: dshbox-siwc-test-apk
+          name: dshbox-siwc-side-by-side-apk
           path: app/build/outputs/apk/systemWebView/debug/*.apk
           if-no-files-found: error
